@@ -6,6 +6,10 @@
     {
       "files": ["src/physics/**"],
       "rules": { "no-restricted-imports": ["error", { "patterns": [{ "group": ["**/detector/**", "**/components/**", "**/state/**", "**/explain/**"], "message": "src/physics は検出器や画面に依存させない（ほかの実験でも使うため）" }] }] }
+    },
+    {
+      "files": ["src/detector/**"],
+      "rules": { "no-restricted-imports": ["error", { "patterns": [{ "group": ["**/components/**", "**/state/**", "**/explain/**"], "message": "src/detector は画面と状態に依存させない（計算だけを取り出して確かめるため）" }] }] }
     }
   ]
 }

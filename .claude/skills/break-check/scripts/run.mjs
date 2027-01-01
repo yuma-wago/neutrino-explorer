@@ -1,4 +1,4 @@
-/** mutations.json の間違いを1つずつ写しに入れ、単体テストが落ちるかを見る。元のファイルは変えない。 */
+/** mutations.json の間違いを1つずつ写しに入れ、単体テストが落ちるかを見る。元のファイルは変えない。引数を付けると、名前かファイル名に含むものだけを試す */
 import { spawn } from 'node:child_process'
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url'
 const skill = resolve(dirname(fileURLToPath(import.meta.url)), '..'), root = resolve(skill, '../../..')
 // プロジェクトの中に置くと、node_modules を写さずに使える。test-results はGitの対象外
 const out = join(root, 'test-results/break-check')
-const list = [{ name: '（壊さない場合）' }, ...JSON.parse(readFileSync(join(skill, 'mutations.json'), 'utf8'))]
+const words = process.argv.slice(2), chosen = JSON.parse(readFileSync(join(skill, 'mutations.json'), 'utf8')).filter((m) => !words.length || words.some((w) => m.name.includes(w) || m.file.includes(w)))
+if (!chosen.length) { console.error(`「${words.join(' ')}」に当たる間違いがありません`); process.exit(1) }
+const list = [{ name: '（壊さない場合）' }, ...chosen]
 
 const test = (cwd) => new Promise((ok) => {
   const p = spawn(process.execPath, [join(root, 'node_modules/vitest/vitest.mjs'), 'run', '--root', cwd, '--maxWorkers', '2'], { cwd, env: { ...process.env, NO_COLOR: '1' } })
