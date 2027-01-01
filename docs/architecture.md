@@ -70,13 +70,13 @@ probabilities({ energyGeV: 0.6, anti: false, path: { segments: [{ fromKm: 0, len
 
 | 場所 | 役割 | 主なファイル |
 |---|---|---|
-| `src/components` | 画面 | `Purpose`（何のため？）、`Journey`（地球を通る）、`IceLab`と`Detector3D`（氷の中）、`Earth3D`（来た道） |
-| `src/state` | いまの画面、条件、再生の時刻、URL | `store.ts`、`timeline.ts`、`url.ts` |
+| `src/components` | 画面 | `Purpose`（何のため？）、`Journey`（地球を通る）、`IceLab`と`Detector3D`（氷の中）、`Aim`（方向当て）、`Earth3D`（来た道） |
+| `src/state` | いまの画面、条件、再生の時刻、URL | `store.ts`、`timeline.ts`、`aim.ts`（方向当ての予想）、`url.ts` |
 | `src/explain` | 「?」で開く説明と、その場の値 | `entries.ts`、`context.ts` |
-| `src/detector` | IceCubeの形、氷、光の追跡、6つの例 | `photons.ts`、`geometry.ts`、`examples.ts` |
+| `src/detector` | IceCubeの形、氷、光の追跡、6つの例、方向当て | `photons.ts`、`geometry.ts`、`examples.ts`、`direction.ts`、`quiz.ts` |
 | `src/physics` | 振動、地球、断面積、反応、来た方向 | `oscillation.ts` ほか |
 
-守る決まりは2つ。`physics` はほかの箱を読み込まない（lintで禁止）。`detector` は画面と状態を読み込まない（lintでは見ていない）。
+守る決まりは2つ。`physics` はほかの箱を読み込まない（lintで禁止）。`detector` は画面と状態を読み込まない（lintで禁止）。
 
 例を選んでから光るまで:
 
@@ -119,4 +119,4 @@ probabilities({ energyGeV: 0.6, anti: false, path: { segments: [{ fromKm: 0, len
 
 - 計算の期待値は、別の計算、専門ソフト、論文から取る。根拠は [physics.md](physics.md)。
 - テストの穴は `break-check` スキルで探す。計算をわざと間違え、テストが気づくかを見る。
-- 再配布の条件が分からないデータは、Gitの対象から外し（`.gitignore`）、コミットの前（`.githooks`）、Claudeの公開操作の前（`.claude/hooks`）、公開用ビルド（`vite.config.ts`）で止める。名前と場所で見分けるので、別名や中身の貼り付けは防げない。
+- 再配布の条件が分からないデータは、Gitの対象から外し（`.gitignore`）、コミットの前（`.githooks`）、Claudeの公開操作の前（`.claude/hooks`）、公開用ビルド（`vite.config.ts`）で止める。実際の配置が写る画面テストの撮影（`test-results/shots`）も、公開操作と図解への埋め込みで止める。名前と場所で見分けるので、別名や中身の貼り付けは防げない。

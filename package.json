@@ -20,7 +20,8 @@
     "check:photons": "node --experimental-strip-types --no-warnings scripts/check-photons.ts",
     "preview": "vite preview",
     "data:geometry": "node scripts/build-geometry.mjs",
-    "data:track": "node --experimental-strip-types --no-warnings scripts/build-track.ts"
+    "data:track": "node --experimental-strip-types --no-warnings scripts/build-track.ts",
+    "data:quiz": "node --experimental-strip-types --no-warnings scripts/find-quiz.ts"
   },
   "dependencies": {
     "@react-three/drei": "10.7.9",
