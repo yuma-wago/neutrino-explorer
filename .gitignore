@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-local
+data-raw
+# IceCube公開データから作るファイル。再配布の条件を確認するまでGitに入れない
+public/data/local
+test-results
+playwright-report
+.env*
+.claude/settings.local.json

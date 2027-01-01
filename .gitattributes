@@ -1,0 +1,3 @@
+# 改行はLFに揃える。Windowsのバッチファイルだけは CRLF
+* text=auto eol=lf
+*.cmd text eol=crlf

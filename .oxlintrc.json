@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "react"],
+  "rules": { "react/rules-of-hooks": "error", "react/exhaustive-deps": "warn" },
+  "overrides": [
+    {
+      "files": ["src/physics/**"],
+      "rules": { "no-restricted-imports": ["error", { "patterns": [{ "group": ["**/detector/**", "**/components/**", "**/state/**", "**/explain/**"], "message": "src/physics は検出器や画面に依存させない（ほかの実験でも使うため）" }] }] }
+    }
+  ]
+}
