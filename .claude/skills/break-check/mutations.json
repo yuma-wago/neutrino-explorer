@@ -1,0 +1,16 @@
+[
+  { "name": "センサーの向きを逆にする", "file": "src/detector/photons.ts", "from": "angularSensitivity(dz))", "to": "angularSensitivity(-dz))" },
+  { "name": "光の量を3倍にする", "file": "src/detector/photons.ts", "from": "PHOTONS_PER_M = 2450", "to": "PHOTONS_PER_M = 7350" },
+  { "name": "氷の深さを上下逆にする", "file": "src/detector/photons.ts", "from": "depth = ORIGIN_DEPTH_M - pz, L", "to": "depth = ORIGIN_DEPTH_M + pz, L" },
+  { "name": "ハドロンをレプトンと同じ向きにする", "file": "src/physics/interaction.ts", "from": "dir: dirH, timeNs: 0, energyGeV: hadron", "to": "dir: dirL, timeNs: 0, energyGeV: hadron" },
+  { "name": "タウ粒子の崩壊で光を出さない", "file": "src/physics/interaction.ts", "from": "energyGeV: lepton * rng() })", "to": "energyGeV: 0 })" },
+  { "name": "最初ではなく最後の光を記録する", "file": "src/detector/events.ts", "from": "Math.min(x.timeNs", "to": "Math.max(x.timeNs" },
+  { "name": "DeepCoreの境目をずらす", "file": "src/detector/geometry.ts", "from": "i >= 78 *", "to": "i >= 79 *" },
+  { "name": "再生を10倍遅くする", "file": "src/state/timeline.ts", "from": "createClock(6)", "to": "createClock(60)" },
+  { "name": "反ニュートリノの物質の影響の符号を戻し忘れる", "file": "src/physics/oscillation.ts", "from": "(i.anti ? -1 : 1) * MATTER_COEFF", "to": "MATTER_COEFF" },
+  { "name": "反ニュートリノの位相の符号を戻し忘れる", "file": "src/physics/oscillation.ts", "from": "((anti ? -1 : 1) * p.deltaDeg", "to": "(p.deltaDeg" },
+  { "name": "地球の核の電子の割合をマントルと同じにする", "file": "src/physics/earth.ts", "from": "? 0.466 : 0.494", "to": "? 0.494 : 0.494" },
+  { "name": "断面積でニュートリノと反ニュートリノを取り違える", "file": "src/physics/crossSection.ts", "from": "anti ? TABLE.anti : TABLE.nu", "to": "anti ? TABLE.nu : TABLE.anti" },
+  { "name": "氷の長さのmとcmを取り違える", "file": "src/physics/crossSection.ts", "from": "* 0.917 * lengthM * 100", "to": "* 0.917 * lengthM" },
+  { "name": "天体の方向を、来る向きではなく行く向きにする", "file": "src/physics/origin.ts", "from": "return [-x, -y, -z]", "to": "return [x, y, z]" }
+]

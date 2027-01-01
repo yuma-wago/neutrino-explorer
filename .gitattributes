@@ -1,3 +1,4 @@
 # 改行はLFに揃える。Windowsのバッチファイルだけは CRLF
 * text=auto eol=lf
 *.cmd text eol=crlf
+.githooks/* text eol=lf
