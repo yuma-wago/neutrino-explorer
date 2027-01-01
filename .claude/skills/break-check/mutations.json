@@ -12,5 +12,14 @@
   { "name": "地球の核の電子の割合をマントルと同じにする", "file": "src/physics/earth.ts", "from": "? 0.466 : 0.494", "to": "? 0.494 : 0.494" },
   { "name": "断面積でニュートリノと反ニュートリノを取り違える", "file": "src/physics/crossSection.ts", "from": "anti ? TABLE.anti : TABLE.nu", "to": "anti ? TABLE.nu : TABLE.anti" },
   { "name": "氷の長さのmとcmを取り違える", "file": "src/physics/crossSection.ts", "from": "* 0.917 * lengthM * 100", "to": "* 0.917 * lengthM" },
-  { "name": "天体の方向を、来る向きではなく行く向きにする", "file": "src/physics/origin.ts", "from": "return [-x, -y, -z]", "to": "return [x, y, z]" }
+  { "name": "天体の方向を、来る向きではなく行く向きにする", "file": "src/physics/origin.ts", "from": "return [-x, -y, -z]", "to": "return [x, y, z]" },
+  { "name": "光の遅れを位相の屈折率だけで計算する", "file": "src/detector/direction.ts", "from": "(N_GROUP - COS_CHERENKOV) / Math.sqrt(1 - COS_CHERENKOV ** 2)", "to": "Math.sqrt(1 - COS_CHERENKOV ** 2) / COS_CHERENKOV" },
+  { "name": "当てはめで粒子の進む向きを逆にする", "file": "src/detector/direction.ts", "from": "late: l.timeNs - dot(dir)", "to": "late: l.timeNs + dot(dir)" },
+  { "name": "早すぎる光と遅い光の扱いを逆にする", "file": "src/detector/direction.ts", "from": "(lateNs < 0 ?", "to": "(lateNs > 0 ?" },
+  { "name": "暗いセンサーから使う", "file": "src/detector/direction.ts", "from": "b.charge - a.charge", "to": "a.charge - b.charge" },
+  { "name": "問題の粒子を上から降らせる", "file": "src/detector/quiz.ts", "from": "flat * Math.sin(turn), up]", "to": "flat * Math.sin(turn), -up]" },
+  { "name": "再生を最後の光より前で終える", "file": "src/detector/events.ts", "from": "Math.max(m, h.timeNs), 600)", "to": "Math.max(m, h.timeNs * 0.93), 600)" },
+  { "name": "予想の経度を逆にする", "file": "src/state/aim.ts", "from": "* Math.PI) / 180), lon)", "to": "* Math.PI) / 180), -lon)" },
+  { "name": "色の幅を最後の光まで引き延ばす", "file": "src/detector/events.ts", "from": "(t.length - 1) * 0.95", "to": "(t.length - 1)" },
+  { "name": "近くの向きに負ける問題も出す", "file": "src/detector/quiz.ts", "from": "beaten(fine, 10, 0)", "to": "beaten(fine, 30, 0)" }
 ]

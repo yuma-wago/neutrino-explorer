@@ -101,7 +101,7 @@ export function Journey() {
         <p className="result" aria-live="polite">{progress === 1 ? <><b>南極に着きました。</b>{result}</> : space ? <>宇宙からは3種類が混ざって届きます。ここでは、ミュー型の分だけを追います。<Explain id="flavour" /></> : 'ミュー型で生まれたニュートリノを、南極まで運んでみましょう。'}</p>
         <div className="controls">
           <button className={progress < 1 ? 'primary' : ''} onClick={travel}>南極まで運ぶ</button>
-          <button className={progress < 1 ? '' : 'primary'} disabled={progress < 1} onClick={() => set({ screen: 'ice', cosZenith, exampleId: null, event: null, selectedDom: null, handoff: end })}>氷の中で見る</button>
+          <button className={progress < 1 ? '' : 'primary'} disabled={progress < 1} onClick={() => set({ screen: 'ice', cosZenith, exampleId: null, event: null, aim: null, selectedDom: null, handoff: end })}>氷の中で見る</button>
           <div className="control">
             <span className="c-label">エネルギー <Explain id="energy" /></span>
             <button onClick={() => start({ energyGeV: Math.max(1, energyGeV / 2) })} aria-label="エネルギーを半分にする">÷2</button>

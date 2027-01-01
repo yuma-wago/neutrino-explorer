@@ -37,6 +37,6 @@ export function syncUrl(app: { getState: () => State; subscribe: (f: (s: State) 
     clearTimeout(timer); pending = null
     const place = parseHash(location.hash), now = app.getState(), screen = place.screen ?? 'purpose', exampleId = place.exampleId ?? null
     const moved = (place.energyGeV ?? now.energyGeV) !== now.energyGeV || (place.cosZenith ?? now.cosZenith) !== now.cosZenith || (place.anti ?? now.anti) !== now.anti
-    now.set({ ...place, screen, exampleId, explainId: null, ...(moved ? { progress: 0 } : {}), ...(screen === 'ice' && !exampleId && now.event?.exampleId ? { event: null } : {}) })
+    now.set({ ...place, screen, exampleId, explainId: null, ...(moved ? { progress: 0 } : {}), ...(screen === 'ice' && !exampleId && now.event?.exampleId ? { event: null, aim: null } : {}) })
   })
 }

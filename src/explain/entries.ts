@@ -18,7 +18,7 @@ export type Explanation = {
   live?: (c: Context) => string[]
   limits?: string; related?: ExplainId[]; sources: [string, string][]
 }
-export type ExplainId = 'origin' | 'purpose' | 'messenger' | 'detector' | 'deepcore' | 'dom' | 'time' | 'charge' | 'ice' | 'cherenkov' | 'interaction' | 'shape' | 'muon' | 'earth' | 'absorption' | 'energy' | 'phasor' | 'probability' | 'flavour' | 'glashow' | 'sigma' | 'rates'
+export type ExplainId = 'origin' | 'purpose' | 'messenger' | 'detector' | 'deepcore' | 'dom' | 'time' | 'direction' | 'charge' | 'ice' | 'cherenkov' | 'interaction' | 'shape' | 'muon' | 'earth' | 'absorption' | 'energy' | 'phasor' | 'probability' | 'flavour' | 'glashow' | 'sigma' | 'rates'
 
 const INSTR: [string, string] = ['IceCube装置論文 (2017)', 'https://arxiv.org/abs/1612.05093']
 const ICE: [string, string] = ['南極の氷の測定 (2013)', 'https://arxiv.org/abs/1301.5361']
@@ -85,7 +85,16 @@ export const EXPLANATIONS: Record<ExplainId, Explanation> = {
     how: '「この向きに飛んだなら、光はこの時刻に届くはず」という予想と、測った時刻がいちばん合う向きを探します。',
     formula: { text: 't = t₀ + n₉·s / c', terms: [['t₀', '光が出た時刻'], ['s', '光が実際に進んだ道のり [m]'], ['n₉', '群屈折率 1.356。光の速さを決める'], ['c', '真空中の光の速さ 0.2998 m/ns']] },
     limits: '光は氷の中で散乱して遠回りするため、直線で進む場合より遅く届きます。模擬では、時刻の測定に約2 nsのばらつきを仮定しています。',
-    related: ['ice', 'dom', 'cherenkov'], sources: [['粒子の向きの再構成 (2004)', 'https://arxiv.org/abs/astro-ph/0407044'], INSTR],
+    related: ['direction', 'ice', 'cherenkov'], sources: [['粒子の向きの再構成 (2004)', 'https://arxiv.org/abs/astro-ph/0407044'], INSTR],
+  },
+  direction: {
+    title: '光の時刻から、向きを求める', status: 'inferred',
+    what: '「この向きに走ったなら、光はいつ届くか」を計算し、測った時刻といちばん合う向きを探します。',
+    why: 'ニュートリノの天文学は、来た向きを知ることから始まります。向きが分かれば、空のどこから来たかを調べられます。',
+    how: 'ミュー粒子はほぼ光の速さでまっすぐ走り、光は約41°の角度で広がります。だから、飛跡の近くで先にあるセンサーほど決まった順番で光ります。向きを1つ選ぶたびに、飛跡の位置と通った時刻はアプリが合わせ、残ったずれから合い具合を出します。',
+    formula: { text: 't = t₀ + ( l + 0.917 · d ) / c', terms: [['t₀', '粒子が基準の点を通った時刻'], ['l', '粒子の進む向きに測った、センサーまでの距離 [m]'], ['d', '飛跡からセンサーまでの最短の距離 [m]'], ['0.917', '(n₉ − cos θ) / sin θ。光の角度 θ と、群屈折率 n₉ = 1.356 で決まる'], ['c', '真空中の光の速さ 0.2998 m/ns']] },
+    limits: '散乱で遅れた光は予想に入れていないので、正しい向きでも100%にはなりません。短い線や丸い光では、違う向きのほうがよく合うこともあります。明るい60個までのセンサーだけを使う簡単な方法で、IceCubeの実際の解析は、散乱や氷の性質も入れて計算します。',
+    related: ['time', 'cherenkov', 'shape'], sources: [['粒子の向きの再構成 (2004)', 'https://arxiv.org/abs/astro-ph/0407044'], ICE],
   },
   charge: {
     title: '光の量', status: 'measured',

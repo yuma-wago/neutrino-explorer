@@ -80,6 +80,7 @@ test('旅を手で動かすと、場所と種類の確率が変わる', async ({
   await s.fill('300'); await expect(voyageText(page)).toContainText('ミュー型が')
 })
 test('すべての例が氷の中まで届き、途中で選び直してもよい', async ({ page }) => {
+  test.slow() // 単独なら約15秒。ほかの3Dのテストと同時に流すと1分近くかかる
   await tab(page, '氷の中')
   const all = page.locator('.examples button'), n = await all.count()
   expect(n).toBeGreaterThanOrEqual(5)
@@ -213,10 +214,93 @@ test('光の計算が失敗したら、知らせて選び直せる', async ({ pa
   await example(page, '日本の上空から').click(); await page.getByRole('button', { name: '氷の中へ' }).click()
   await expect(page.locator('.readout')).toContainText('ミュー粒子がまっすぐ走り', { timeout: 40_000 }); await expect(page.locator('.notice')).toHaveCount(0)
 })
+test('方向当て: 日本の例で東京の向きに合わせると、正解に近い', async ({ page }, info) => {
+  // 光り方は配置で変わり、実際の配置ではこの短い線の向きが決まりにくい。どのPCでも同じ模式配置で確かめる
+  await page.route('**/data/local/**', (r) => r.fulfill({ status: 404, body: '' }))
+  await tab(page, '氷の中'); await example(page, '日本の上空から').click(); await page.getByRole('button', { name: '氷の中へ' }).click()
+  const readout = page.locator('.readout'), count = page.locator('.ends span').nth(1)
+  await expect(readout).toContainText('光ったセンサー', { timeout: 40_000 })
+  // 再生の最後には、説明にある数がすべて点いている
+  await page.getByLabel('時刻', { exact: true }).press('End')
+  const lit = /光ったセンサー (\d+)個/.exec((await readout.textContent())!)![1]; await expect(count).toHaveText(`${lit}個が点灯`)
+  await page.getByRole('button', { name: 'この光で方向当てをする' }).click()
+  // 予想の途中では、答えにつながるものを出さない
+  await expect(page.locator('.mini')).toHaveCount(0); await expect(page.locator('.tag3d')).toHaveCount(0); await expect(readout).toHaveCount(0)
+  const match = page.locator('.aim-match'), at = async () => parseInt((await match.textContent())!)
+  const before = await at()
+  // 東京（北緯35.7°、東経139.7°）から南極点へ向かう直線は、地平線の下62.85°から来る（(90 + 35.7) / 2）
+  await page.getByRole('slider', { name: '来た高さ' }).fill('153'); await page.getByRole('slider', { name: '来た経度' }).fill('140')
+  await expect(page.locator('.aim-origin')).toContainText(/北緯3\d°・東経140°/); expect(await at()).toBeGreaterThan(before + 10)
+  // 3Dを回しながら、合い具合が見える
+  await page.locator('.aim').evaluate((e) => { e.scrollTo(0, 0); e.parentElement!.scrollTo(0, 0) })
+  await expect(page.locator('.stage canvas').first()).toBeInViewport({ ratio: 0.9 }); await expect(match).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: `test-results/shots/${info.project.name}-aim.png` })
+  if (info.project.name !== 'phone') {
+    // 3Dを回すと、つまみも動く。最高だった向きへ戻れる
+    const box = (await page.locator('.stage canvas').first().boundingBox())!, turn = page.getByRole('slider', { name: '来た経度' })
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5); await page.mouse.down(); await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.5, { steps: 6 }); await page.mouse.up()
+    await expect(turn).not.toHaveValue('140'); await page.getByRole('button', { name: '最高だった向きへ' }).click()
+  }
+  await page.getByRole('button', { name: '答え合わせ' }).click()
+  const result = page.locator('.aim-answer')
+  await expect(result).toContainText('東京の上空'); expect(parseFloat(/ずれ ([\d.]+)°/.exec((await result.textContent())!)![1])).toBeLessThan(10)
+  await expect(page.locator('.tag3d')).toHaveCount(1); await page.waitForTimeout(1500)
+  await page.screenshot({ path: `test-results/shots/${info.project.name}-aim-answer.png` })
+  expect(await tiny(page)).toEqual([]); expect(await noSideScroll(page)).toBe(true)
+  await page.getByRole('button', { name: '方向当てを終える' }).click(); await expect(readout).toContainText('ミュー粒子がまっすぐ')
+})
+/** 光の計算を、テストから止める・失敗させる・進める */
+const controlWorker = (page: Page) => page.addInitScript(() => {
+  const Real = window.Worker; let mode = 'go', held: (() => void)[] = []
+  Object.assign(window, { worker: (m: string) => { mode = m; if (m === 'go') { held.forEach((f) => f()); held = [] } } })
+  window.Worker = class extends Real { postMessage(m: unknown) { if (mode === 'go' || !(m as { id?: number }).id) super.postMessage(m); else if (mode === 'hold') held.push(() => super.postMessage(m)); else setTimeout(() => this.onerror?.(new ErrorEvent('error', { cancelable: true }))) } } as typeof Worker
+})
+const worker = (page: Page, mode: 'go' | 'hold' | 'fail') => page.evaluate((m) => (window as unknown as { worker: (m: string) => void }).worker(m), mode)
+const schematic = (page: Page) => page.route('**/data/local/**', (r) => r.fulfill({ status: 404, body: '' }))
+
+test('方向当て: 向きを伏せた問題は、説明にも答えを出さない', async ({ page }, info) => {
+  await schematic(page); await tab(page, '氷の中'); await page.getByRole('button', { name: '来た向きを当ててみる' }).click()
+  const panel = page.locator('.aim'), dialog = page.getByRole('dialog'); await expect(panel).toContainText('時刻の合い具合', { timeout: 40_000 }); await page.screenshot({ path: `test-results/shots/${info.project.name}-quiz.png` })
+  await expect(panel.getByRole('heading')).toBeFocused()
+  await expect(page.locator('.tag3d')).toHaveCount(0); await expect(page.locator('.mini')).toHaveCount(0)
+  await panel.getByRole('button', { name: '説明: 光の時刻から' }).click(); await expect(dialog).toContainText('0.917')
+  // 「いまの条件では」を持つ説明までたどっても、来た場所は出ない
+  await dialog.getByRole('button', { name: '青い光の正体' }).click(); await dialog.getByRole('button', { name: 'ミュー粒子はどこまで走る？' }).click(); await dialog.getByText('計算を見る').click()
+  await expect(dialog.locator('.live')).toContainText('例として'); await expect(dialog.locator('.live')).not.toContainText('上空'); await page.keyboard.press('Escape')
+  // 光が消えた時刻で答え合わせをしても、正解の線と光が見える
+  await page.getByLabel('時刻', { exact: true }).press('Home'); await panel.getByRole('button', { name: '答え合わせ' }).click(); await expect(panel).toContainText('正解とのずれ'); await expect(panel.getByRole('heading')).toBeFocused()
+  await expect(page.getByLabel('時刻', { exact: true })).toHaveValue('1000')
+  await panel.getByRole('button', { name: '別の問題' }).click(); await expect(panel.getByRole('button', { name: '答え合わせ' })).toBeVisible({ timeout: 40_000 })
+})
+test('方向当て: 次の問題を待つ間にねらい直しても追い出されず、失敗したら知らせる', async ({ page }) => {
+  await schematic(page); await controlWorker(page); await page.reload(); await tab(page, '氷の中')
+  await page.getByRole('button', { name: '来た向きを当ててみる' }).click()
+  const panel = page.locator('.aim'), height = page.getByRole('slider', { name: '来た高さ' })
+  await panel.getByRole('button', { name: '答え合わせ' }).click({ timeout: 40_000 })
+  await worker(page, 'fail'); await panel.getByRole('button', { name: '別の問題' }).click(); await expect(panel.getByRole('alert')).toContainText('光の計算が途中で止まりました')
+  await worker(page, 'hold'); await panel.getByRole('button', { name: '別の問題' }).click(); await expect(panel).toContainText('光子を追跡中')
+  await panel.getByRole('button', { name: 'もう一度ねらう' }).click(); await height.fill('130')
+  await worker(page, 'go'); await page.waitForTimeout(5000); await expect(height).toHaveValue('130')
+})
+test('方向当て: 例の旅の途中で問題を始めても、例が割り込まない', async ({ page }) => {
+  await schematic(page); await controlWorker(page); await page.reload(); await tab(page, '氷の中'); await worker(page, 'hold')
+  await example(page, '約40億光年先の銀河の方向から').click(); await page.getByRole('button', { name: '来た向きを当ててみる' }).click()
+  await page.getByLabel('旅の位置').press('End'); await expect(voyageText(page)).toContainText('光子を追跡中'); await expect(page.locator('.mini')).toHaveCount(0)
+  await worker(page, 'go'); await expect(page.locator('.aim')).toContainText('時刻の合い具合', { timeout: 40_000 })
+})
+test('方向当て: 観測データには、正解も答え合わせも出さない', async ({ page }) => {
+  await tab(page, '氷の中'); await expect(example(page, '日本の上空から')).toBeEnabled()
+  const real = example(page, '実際に観測された')
+  await real.waitFor({ timeout: 3000 }).catch(() => {}); test.skip(!(await real.count()), '手元だけの観測データがない')
+  await real.click(); await page.getByRole('button', { name: '氷の中へ' }).click(); await page.getByRole('button', { name: 'この光で方向当てをする' }).click()
+  const panel = page.locator('.aim')
+  await expect(panel).toContainText('正解は誰にも分かりません'); await expect(panel).toContainText('丸い光です')
+  await expect(panel.getByRole('button', { name: /答え合わせ|正解/ })).toHaveCount(0); await expect(page.locator('.tag3d')).toHaveCount(0)
+})
 /** 描かれた大きさ（SVGの拡大縮小を含む）が小さすぎる文字 */
 const tiny = (page: Page) => page.evaluate(() => [...document.querySelectorAll('main *')].flatMap((el) => {
   if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) || !(el as HTMLElement).getClientRects().length || el.closest('title')) return []
-  const size = parseFloat(getComputedStyle(el).fontSize) * (el instanceof SVGGraphicsElement ? el.getScreenCTM()!.a : 1)
+  const size = parseFloat(getComputedStyle(el).fontSize) * (el instanceof SVGGraphicsElement ? Math.hypot(el.getScreenCTM()!.a, el.getScreenCTM()!.b) : 1)
   return size < 11.5 ? [`${el.textContent!.trim().slice(0, 20)} ${size.toFixed(1)}px`] : []
 }))
 test('画面の大きさ: 3つの確率が見え、文字が小さすぎない', async ({ page }, info) => {

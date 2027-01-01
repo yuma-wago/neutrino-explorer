@@ -2,8 +2,12 @@ import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef
 import { useApp } from '../state/store.ts'
 import { timeline, voyage, VOYAGE } from '../state/timeline.ts'
 import { depthOf, domLabel, isDeepCore, loadGeometry, type Geometry } from '../detector/geometry.ts'
-import { firstHits, loadBlazar, loadObserved, type EventData } from '../detector/events.ts'
+import { firstHits, loadBlazar, loadObserved, colourEndNs, playbackEndNs, type EventData } from '../detector/events.ts'
 import { describeOrigin, EXAMPLES, type Example, type Route } from '../detector/examples.ts'
+import { lightsOf, MIN_LIGHTS } from '../detector/direction.ts'
+import { QUIZ_SEEDS, quizTrack } from '../detector/quiz.ts'
+import { aim as guess } from '../state/aim.ts'
+import { AimPanel, trueDir } from './Aim.tsx'
 import { interact, muonRangeM, type Channel } from '../physics/interaction.ts'
 import { muonSurfaceEnergyGeV } from '../physics/muonLoss.ts'
 import { directionFromAngles } from '../physics/origin.ts'
@@ -44,17 +48,35 @@ function fallingMuon(route: Route, seed: number): Job {
       vertex: start, neutrinoDir: route.dir, tracks: [{ from: start, to: start.map((x, i) => x + route.dir[i] * lengthM) as V3, startNs: 0 }], energyGeV: route.energyGeV, muonGeV: route.energyGeV } }),
   }
 }
+/** 向きを伏せた問題。反応は装置の外で起きたことにし、入ってきたミュー粒子から計算する */
+function quizJob(seed: number): Job {
+  const { start, dir, lengthM, energyGeV } = quizTrack(seed)
+  return {
+    emitters: [{ type: 'muon', pos: start, dir, timeNs: 0, energyGeV, lengthM }], seed, clarity: 1,
+    make: (p) => finish(p, { title: '向きを伏せた問題の模擬', view: 'all', route: { kind: 'neutrino', dir, from: describeOrigin(dir), energyGeV: 1000, anti: false, flavor: 1 },
+      note: '元のニュートリノは1 TeVで、ミュー粒子と同じ向きに進んだと仮定しています（実際は1°前後違います）。光の時刻だけで向きが決まる問題を選んで出しています。',
+      truth: { summary: `装置の外で生まれ、${energyGeV} GeVで入ったミュー粒子が約${Math.round(lengthM)} m走る`, vertex: start, neutrinoDir: dir, tracks: [{ from: start, to: start.map((x, i) => x + dir[i] * lengthM) as V3, startNs: 0 }], energyGeV: 1000, muonGeV: energyGeV, outside: true } }),
+  }
+}
 /** 着いたとき一番見つかりやすい種類の反応を選ぶ */
 const TYPES: [Channel, string][] = [['nue-cc', '電子型'], ['numu-cc', 'ミュー型'], ['nutau-cc', 'タウ型']]
 const startWorker = () => new Worker(new URL('../detector/simulate.worker.ts', import.meta.url), { type: 'module' })
-let serial = 0
+let serial = 0, asked: number[] = []
+/** まだ出していない問題を選ぶ。一回りしたら最初からに戻る */
+function nextQuiz(kind: Geometry['kind']): number {
+  let left = QUIZ_SEEDS[kind].filter((s) => !asked.includes(s))
+  if (!left.length) { asked = []; left = [...QUIZ_SEEDS[kind]] }
+  const s = left[Math.floor(Math.random() * left.length)]
+  asked.push(s)
+  return s
+}
 function finish(p: PhotonResult, e: Pick<EventData, 'title' | 'view' | 'route' | 'truth' | 'note'>): EventData {
-  const first = firstHits(p.hits), late = first.length ? first[Math.floor((first.length - 1) * 0.95)].timeNs : 0
-  return { ...e, id: `sim-${++serial}`, kind: 'simulated', source: 'このアプリの計算（光子を1個ずつ追跡）', first, photons: p.photons, endNs: Math.max(600, Math.min(4000, late * 1.25)) }
+  const first = firstHits(p.hits)
+  return { ...e, id: `sim-${++serial}`, kind: 'simulated', source: 'このアプリの計算（光子を1個ずつ追跡）', first, photons: p.photons, endNs: playbackEndNs(first), colourNs: colourEndNs(first) }
 }
 
 export function IceLab() {
-  const { event, selectedDom, energyGeV, cosZenith, anti, exampleId, handoff, set } = useApp()
+  const { event, selectedDom, energyGeV, cosZenith, anti, exampleId, handoff, aim, set } = useApp()
   const [geometry, setGeometry] = useState<Geometry | null>(null)
   const [observed, setObserved] = useState<EventData | null>(null)
   const [channel, setChannel] = useState<Channel>('numu-cc')
@@ -83,12 +105,12 @@ export function IceLab() {
   const simE = Math.min(200, Math.max(5, energyGeV))
   const own = useMemo<Route>(() => { const dir = directionFromAngles(cosZenith, longitude); return { kind: 'neutrino', dir, from: describeOrigin(dir), energyGeV: simE, anti } }, [cosZenith, longitude, simE, anti])
   const route = trip ?? event?.route ?? own
-  const look = useCallback((name: ViewName, along?: Route, target?: V3) => setView((v) => ({ name, n: v.n + 1, route: along, target })), [])
+  const look = useCallback((name: ViewName, along?: Route, target?: V3, side?: V3) => setView((v) => ({ name, n: v.n + 1, route: along, target, side })), [])
 
   const show = useCallback((e: EventData) => {
     setWaiting(false); setBusy(false); setPhase('ice'); setTrip(null); voyage.pause()
     side.current?.scrollTo(0, 0) // 狭い画面で、結果の説明が見える位置に戻す
-    set({ event: e, selectedDom: null }); timeline.load(e.endNs); look(e.view, e.route, e.centre); timeline.play()
+    set({ event: e, selectedDom: null, aim: null }); timeline.load(e.endNs); look(e.view, e.route, e.centre); timeline.play()
   }, [set, look])
 
   const stop = useCallback(() => { request.current++; running.current = false; worker.current?.terminate() }, [])
@@ -158,7 +180,7 @@ export function IceLab() {
   }, [phase])
 
   const depart = (r: Route) => {
-    arrived.current = false; setWaiting(false); setFailed(null); setTooHigh(null); timeline.pause(); set({ selectedDom: null })
+    arrived.current = false; setWaiting(false); setFailed(null); setTooHigh(null); timeline.pause(); set({ selectedDom: null, aim: null })
     setTrip(r); setPhase('earth'); voyage.load(1000)
     // 動きを減らす設定では、道すじ全体の静止画を見せて、進むのは本人に任せる
     if (calm()) voyage.seek(VOYAGE.arrive * 1000 - 1); else voyage.play()
@@ -178,9 +200,27 @@ export function IceLab() {
       else loadBlazar(import.meta.env.BASE_URL, geometry.kind).then((e) => { if (id === request.current) have(e) }, () => { if (id === request.current) { setFailed('この例のファイルを読めませんでした。READMEの手順で作れます。'); setTrip(null); setExample(null); set({ exampleId: null }); voyage.pause(); setPhase(event ? 'ice' : 'earth') } })
     }
   }
+  /** 途中の旅を片づける。残すと、次の計算の間に前の例が割り込む */
+  const leaveTrip = () => { voyage.pause(); setTrip(null); ready.current = null; arrived.current = false }
   const fire = (s: number, where = place, given?: { channel: Channel; note: string }) => {
-    setExample(null); setFailed(null); setTooHigh(null); set({ exampleId: null })
+    leaveTrip(); setExample(null); setFailed(null); setTooHigh(null); set({ exampleId: null })
     run(reaction({ route: given ? { ...own, flavor: 1 } : own, channel: given?.channel ?? channel, note: given?.note, place: where, energyGeV: simE, seed: s, clarity, title: `${formatEnergy(simE)}の模擬事象` }), show)
+  }
+  /** 光の時刻だけを見て、向きを当て始める */
+  const startAim = (e: EventData) => {
+    cancel(); setFailed(null) // 次の問題の計算中なら止める。終わったときに、ねらっている途中で入れ替わるため
+    guess.load(lightsOf(e.first, geometry!)); set({ aim: 'guess', selectedDom: null })
+    timeline.pause(); timeline.seek(timeline.endNs); side.current?.scrollTo(0, 0)
+  }
+  const quiz = () => {
+    leaveTrip(); setWaiting(phase === 'earth'); setExample(null); setFailed(null); setTooHigh(null); set({ exampleId: null })
+    run(quizJob(nextQuiz(geometry!.kind)), (e) => { show(e); startAim(e) })
+  }
+  /** 予想と正解の2本の線が、重ならずに見える横へ回る */
+  const answer = () => {
+    const a = guess.now!.dir, b = trueDir(event!.truth!), n: V3 = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], size = Math.hypot(...n)
+    set({ aim: 'answer' }); timeline.pause(); timeline.seek(timeline.endNs); side.current?.scrollTo(0, 0)
+    look(event!.view, event!.route, event!.centre, size > 0.01 ? n.map((c) => c / size) as V3 : undefined)
   }
   // 振動の画面から来たとき。向こうで選んだ条件と、着いたときの確率を引き継ぐ
   const receive = useEffectEvent((p: NonNullable<typeof handoff>) => {
@@ -201,7 +241,7 @@ export function IceLab() {
   })
   // oxlint-disable-next-line react/set-state-in-effect -- URLからの指示を受け取る所
   useEffect(() => { if (geometry) follow(exampleId) }, [geometry, observed, exampleId])
-  useEffect(() => { set({ scene: { route, muonGeV: trip ? undefined : event?.truth?.muonGeV } }) }, [route, trip, event, set])
+  useEffect(() => { set({ scene: aim === 'guess' ? null : { route, muonGeV: trip ? undefined : event?.truth?.muonGeV } }) }, [route, trip, event, aim, set])
   /** いま画面に出ている例 */
   const shown = trip ? example : EXAMPLES.find((x) => x.id === event?.exampleId) ?? null
   const retrace = () => { if (event?.route) { cancel(); ready.current = event; setExample(shown); depart(event.route) } }
@@ -212,16 +252,17 @@ export function IceLab() {
   const hit = selectedDom !== null ? event?.first.find((h) => h.dom === selectedDom) : undefined
   const lab = selectedDom !== null ? domLabel(selectedDom) : null
   const litStrings = event ? new Set(event.first.map((h) => Math.floor(h.dom / 60))).size : 0
-  const ice = phase === 'ice', draw = canDraw3D()
+  const ice = phase === 'ice', draw = canDraw3D(), aiming = ice && event && aim !== null, hidden = ice && aim === 'guess'
+  const ramp = official ? TIME_RAMPS.icecube : TIME_RAMPS.light
 
   return (
     <main className="ice" ref={main}>
       <div className="stage">
         {!draw ? <No3D /> : geometry && <Safe fallback={<No3D />}><Suspense fallback={<p className="loading">3Dの準備中</p>}>
-          <Detector3D geometry={geometry} event={event} selected={selectedDom} showTruth={truth} showDust={dust} ramp={official ? TIME_RAMPS.icecube : TIME_RAMPS.light} view={view} phase={phase} route={route} onPick={(i) => set({ selectedDom: i })} />
+          <Detector3D geometry={geometry} event={event} selected={selectedDom} showTruth={truth} aim={aiming ? aim : null} showDust={dust} ramp={ramp} view={view} phase={phase} route={route} onPick={(i) => set({ selectedDom: i })} />
         </Suspense></Safe>}
         <div className="veil" ref={veil} />
-        {ice && event?.route && <button className="mini" onClick={retrace} aria-label={`来た道をもう一度たどる: ${event.route.from}から`}>
+        {ice && !hidden && event?.route && <button className="mini" onClick={retrace} aria-label={`来た道をもう一度たどる: ${event.route.from}から`}>
           {draw && <span className="mini-map"><Safe fallback={null}><Suspense fallback={null}><MiniEarth route={event.route} /></Suspense></Safe></span>}
           <span className="mini-text"><b>{event.route.from}から</b><small>来た道をもう一度たどる</small></span></button>}
       </div>
@@ -230,17 +271,18 @@ export function IceLab() {
         {ice ? <span className="badge plain">{geometry?.kind === 'schematic' ? '模式配置' : '実際の配置'}・増設前の86本</span> : <span className="badge plain">南極を上に描いた地球</span>}
         <Explain id={ice ? 'detector' : 'origin'} />
       </div>
-      {ice ? draw && <nav className="views" aria-label="視点">{event?.route && <button aria-pressed={!!view.route} onClick={() => look(event.view, event.route, event.centre)}>来た道を横から</button>}{VIEW_LABELS.map(([v, l]) => <button key={v} aria-pressed={!view.route && view.name === v} onClick={() => look(v)}>{l}</button>)}</nav>
+      {ice ? draw && !hidden && <nav className="views" aria-label="視点">{event?.route && <button aria-pressed={!!view.route} onClick={() => look(event.view, event.route, event.centre)}>来た道を横から</button>}{VIEW_LABELS.map(([v, l]) => <button key={v} aria-pressed={!view.route && view.name === v} onClick={() => look(v)}>{l}</button>)}</nav>
         : <ol className="steps" aria-label="旅の区切り">{['生まれた場所', route.kind === 'cosmic' ? '宇宙から地球へ' : upward ? '地球の中' : '南極の空', '氷の中'].map((l, i) => <li key={l} aria-current={i === step ? 'step' : undefined}><button onClick={() => (i === 2 ? toIce() : (voyage.pause(), voyage.seek(i === 0 ? 0 : VOYAGE.depart * 1000)))}>{l}</button></li>)}</ol>}
 
       <div className="side" ref={side}>
-      <aside className="panel">
+      {aiming ? <AimPanel event={event} answer={aim === 'answer'} busy={busy} failed={failed} ramp={ramp} onAnswer={answer} onRetry={() => startAim(event)} onQuiz={quiz} onEnd={() => { cancel(); setFailed(null); show(event) }} /> : <aside className="panel">
         {tooHigh !== null && <div className="notice" role="status"><p>{tooHigh > 200 ? `${formatEnergy(tooHigh)}の反応は、光が多すぎてその場では計算できません（5〜200 GeV用）。高いエネルギーの見え方は、先に計算した銀河の例で見られます。` : `${formatEnergy(tooHigh)}の反応は起こり方が違い、この計算では扱えません（5〜200 GeV用）。`}</p>
           {tooHigh > 200 && <button onClick={() => choose(EXAMPLES.find((x) => x.id === 'blazar')!)}>銀河の例を見る</button>}</div>}
         <h2>どこから来た粒子を見る？</h2>
         <ul className="examples">{EXAMPLES.filter((x) => x.run.kind !== 'observed' || observed).map((x) => <li key={x.id}>
           <button disabled={!geometry} aria-pressed={shown?.id === x.id} onClick={() => choose(x)}><RouteIcon route={x.route} /><span><b>{x.title}</b><small>{x.lead}</small></span></button></li>)}</ul>
         {failed && <p className="notice" role="alert">{failed}</p>}
+        <div className="quiz"><button className="primary wide" disabled={!geometry || busy} onClick={quiz}>{busy && !trip ? '光子を追跡中…' : '来た向きを当ててみる'}</button><small>向きを伏せた模擬を、光の時刻だけで調べる</small></div>
         <details className="own"><summary>自分で条件を決める</summary>
         <p className="muted">ほとんどは氷を素通りします。ここで見せるのは、反応した場合だけです。<Explain id="interaction" /></p>
         <label className="field">来る方向 <output>{own.from}</output><input type="range" min={-100} max={100} value={Math.round(cosZenith * 100)} aria-valuetext={own.from} onChange={(e) => set({ cosZenith: +e.target.value / 100 })} /></label>
@@ -260,23 +302,24 @@ export function IceLab() {
           <label className="check"><input type="checkbox" checked={dust} onChange={(e) => setDust(e.target.checked)} />塵の多い層を表示</label>
           <label className="check"><input type="checkbox" checked={official} onChange={(e) => setOfficial(e.target.checked)} />IceCubeで使われる配色</label>
         </details>
-      </aside>
+      </aside>}
 
-      {ice && (event || lab) && <aside className="readout">
+      {ice && ((event && !hidden) || lab) && <aside className="readout">
         {lab && <section><h3>センサー {lab.string}番ストリングの{lab.om}番 <Explain id="dom" /></h3>
           <p>深さ {Math.round(depthOf(geometry!.positions[selectedDom! * 3 + 2])).toLocaleString()} m{isDeepCore(selectedDom!) ? '・DeepCore' : ''}</p>
           {hit ? <><p><b>測った値</b> 最初の光 {formatTime(hit.timeNs)} <Explain id="time" /></p><p><b>測った値</b> 光の量 {hit.charge < 10 ? +hit.charge.toFixed(1) : Math.round(hit.charge).toLocaleString()} 光電子 <Explain id="charge" /></p>
             {event?.saturated?.includes(selectedDom!) && <p className="muted">光が強すぎて、一部の時間は正しく測れていません。</p>}</> : <p className="muted">{event?.inactive?.includes(selectedDom!) ? 'この事象のとき停止していました。' : '光は届いていません。'}</p>}
         </section>}
-        {event && <section><h3>{event.title}{event.kind === 'observed' && <Explain id="glashow" />}</h3>
+        {event && !hidden && <section><h3>{event.title}{event.kind === 'observed' && <Explain id="glashow" />}</h3>
           {shown && <p>{shown.look}</p>}
           {event.note && <p>{event.note}</p>}
           <p>光ったセンサー {event.first.length}個、{litStrings}本のストリング</p>
           {event.truth && <p><b>模擬の正解</b> {event.truth.summary}</p>}
-          <p className="muted">{event.source}</p></section>}
+          <p className="muted">{event.source}</p>
+          {!aiming && event.first.length >= MIN_LIGHTS && <button onClick={() => startAim(event)}>この光で方向当てをする</button>}</section>}
       </aside>}
       </div>
-      {ice ? event && <Timebar ramp={official ? TIME_RAMPS.icecube : TIME_RAMPS.light} event={event} /> : <VoyageBar route={route} idle={!trip && !waiting} waiting={waiting} onIce={toIce} />}
+      {ice ? event && <Timebar ramp={ramp} event={event} /> : <VoyageBar route={route} idle={!trip && !waiting} waiting={waiting} onIce={toIce} />}
     </main>
   )
 }
@@ -304,7 +347,7 @@ function Timebar({ ramp, event }: { ramp: readonly string[]; event: EventData })
     <section className="timebar" aria-label="再生">
       <button className="play" onClick={() => (playing ? timeline.pause() : timeline.play())}>{playing ? '止める' : '再生'}</button>
       <button onClick={() => step(-1)} aria-label="1コマ戻る">‹</button><button onClick={() => step(1)} aria-label="1コマ進む">›</button>
-      <div className="track"><i style={{ background: `linear-gradient(90deg, ${ramp.join(',')})` }} />
+      <div className="track"><i style={{ background: `linear-gradient(90deg, ${ramp.map((c, i) => `${c} ${(i / (ramp.length - 1)) * ((event.colourNs ?? event.endNs) / event.endNs) * 100}%`).join(',')})` }} />
         <input ref={slider} type="range" min={0} max={1000} step={1} defaultValue={0} aria-label="時刻" onChange={(e) => { const v = +e.target.value; timeline.pause(); timeline.seek((v / 1000) * timeline.endNs) }} />
         <div className="ends"><span>早い光</span><span ref={count} /><span>遅い光</span></div></div>
       <output ref={text} /><Explain id="time" />

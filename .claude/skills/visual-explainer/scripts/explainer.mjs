@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, extname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { chromium } from '@playwright/test'
+import { isRestricted } from '../../../../scripts/restricted.mjs'
 
 const [mode, a, b, c] = process.argv.slice(2)
 const gpu = { args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] }
@@ -13,7 +14,7 @@ if (mode === 'shot' && a && b) {
   if (await page.getByText('実際の配置').count()) throw new Error('実際の配置が写っています。撮影をやめました')
   await page.screenshot({ path: b, type: 'jpeg', quality: 72 }); await browser.close(); console.log(b)
 } else if (mode === 'embed' && a) {
-  const html = readFileSync(a, 'utf8').replace(/\{\{img:([^}]+)\}\}/g, (_, f) => `data:image/${extname(f) === '.png' ? 'png' : 'jpeg'};base64,${readFileSync(f).toString('base64')}`)
+  const html = readFileSync(a, 'utf8').replace(/\{\{img:([^}]+)\}\}/g, (_, f) => { if (isRestricted(f)) throw new Error(`${f} には実際の配置が写っている恐れがあります。shot で撮り直してください`); return `data:image/${extname(f) === '.png' ? 'png' : 'jpeg'};base64,${readFileSync(f).toString('base64')}` })
   writeFileSync(a, html); console.log(`${a} ${Math.round(html.length / 1024)} KB`)
 } else if (mode === 'view' && a) {
   mkdirSync('test-results', { recursive: true })

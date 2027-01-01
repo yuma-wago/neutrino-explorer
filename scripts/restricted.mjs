@@ -5,8 +5,8 @@
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
-/** dist-local と data-raw の中、data/local の中、そこから写したと分かる名前 */
-export const isRestricted = (path) => /(^|\/)(data-raw[^/]*|dist-local[^/]*|data\/local)(\/|$)|(^|\/)(ic86\.json|glashow\.json|event\.txt)$/i.test(path.replaceAll('\\', '/'))
+/** dist-local と data-raw の中、data/local の中、画面テストの記録（実際の配置が写る）、そこから写したと分かる名前 */
+export const isRestricted = (path) => /(^|\/)(data-raw[^/]*|dist-local[^/]*|data\/local|test-results\/(?:shots|e2e))(\/|$)|(^|\/)(ic86\.json|glashow\.json|event\.txt)$/i.test(path.replaceAll('\\', '/'))
 
 /** 銀河の例は、模式配置で計算したものだけ公開してよい */
 export const isBlazar = (path) => /(^|[\\/])blazar\.json$/i.test(path)

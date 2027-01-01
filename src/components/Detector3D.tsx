@@ -8,6 +8,8 @@ import type { EventData } from '../detector/events.ts'
 import type { V3 } from '../detector/photons.ts'
 import type { Route } from '../detector/examples.ts'
 import { timeline, voyage, VOYAGE } from '../state/timeline.ts'
+import { aim } from '../state/aim.ts'
+import { centreOf } from '../detector/direction.ts'
 import { Tag3D } from './Tag3D.tsx'
 import { EarthScene, POLE, sideOf, startPoint } from './Earth3D.tsx'
 import { TIME_RAMPS } from './ramps.ts'
@@ -17,7 +19,7 @@ const U = 0.01
 const toScene = (x: number, y: number, z: number) => new THREE.Vector3(x * U, z * U, -y * U)
 export type ViewName = 'all' | 'side' | 'top' | 'deepcore' | 'outer'
 /** route があれば、来た道を横から見る位置に置く */
-export type View = { name: ViewName; n: number; route?: Route; target?: V3 }
+export type View = { name: ViewName; n: number; route?: Route; target?: V3; /** 見る側。なければ route から決める */ side?: V3 }
 const ROUTE_DISTANCE: Partial<Record<ViewName, number>> = { all: 19, deepcore: 8, outer: 8 }
 const VIEWS: Record<ViewName, { from: [number, number, number]; to: [number, number, number] }> = {
   all: { from: [-300, -1950, 420], to: [0, 0, -40] }, side: { from: [0, -1850, 0], to: [0, 0, 0] },
@@ -81,6 +83,7 @@ function Doms({ geometry, event, selected, ramp, onPick }: { geometry: Geometry;
   useEffect(() => {
     const t = (geo.getAttribute('hitTime') as THREE.InstancedBufferAttribute), q = (geo.getAttribute('charge') as THREE.InstancedBufferAttribute)
     ;(t.array as Float32Array).fill(-1); (q.array as Float32Array).fill(0)
+    mat.current!.uniforms.uEnd.value = event?.colourNs ?? event?.endNs ?? 1
     event?.first.forEach((h) => { t.array[h.dom] = Math.max(0, h.timeNs); q.array[h.dom] = h.charge })
     t.needsUpdate = q.needsUpdate = true
     invalidate()
@@ -99,7 +102,7 @@ function Doms({ geometry, event, selected, ramp, onPick }: { geometry: Geometry;
   }, [camera, size, invalidate])
   useEffect(() => timeline.subscribe((now) => {
     const u = mat.current!.uniforms
-    u.uTime.value = now; u.uEnd.value = timeline.endNs; u.uFlash.value = timeline.endNs / 12
+    u.uTime.value = now; u.uFlash.value = timeline.endNs / 12
     invalidate()
   }), [invalidate])
 
@@ -189,7 +192,43 @@ function Incoming({ event }: { event: EventData }) {
   )
 }
 
-function Rig({ view, route, phase }: { view: View; route: Route; phase: Phase }) {
+/** 予想した向きの線。模擬の正解と見分けるため、色と太さを変える */
+function GuessLine() {
+  const { invalidate } = useThree(), ref = useRef<THREE.Group>(null)
+  useEffect(() => aim.subscribe((g) => {
+    ref.current!.position.copy(toScene(...g.fit.at)); ref.current!.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), toScene(...g.dir).normalize())
+    invalidate()
+  }), [invalidate])
+  return <group ref={ref}>
+    <mesh><cylinderGeometry args={[0.012, 0.012, 14, 8]} /><meshBasicMaterial color="#8ee6ff" toneMapped={false} /></mesh>
+    {[-4, 0, 4].map((y) => <mesh key={y} position={[0, y, 0]}><coneGeometry args={[0.07, 0.2, 14]} /><meshBasicMaterial color="#8ee6ff" toneMapped={false} /></mesh>)}
+  </group>
+}
+
+/** 方向当てのときの視点。画面の奥へ向かう向きが、そのまま予想になる */
+function AimRig() {
+  const { camera, size, controls, invalidate } = useThree()
+  useEffect(() => {
+    // 操作欄の分だけ絵を左へずらす。視点そのものを横へ動かすと、線が1点に重なって見えなくなる
+    const c = camera as THREE.PerspectiveCamera
+    if (innerWidth > 820) c.setViewOffset(size.width, size.height, 165, 0, size.width, size.height)
+    invalidate()
+    return () => { c.clearViewOffset(); invalidate() }
+  }, [camera, size, invalidate])
+  useEffect(() => {
+    const k = controls as unknown as CameraControls | null
+    if (!k) return
+    const spot = new THREE.Spherical()
+    k.stop(); k.setFocalOffset(0, 0, 0, false); k.setTarget(...toScene(...centreOf(aim.lights)).toArray(), false); k.dollyTo(15, false)
+    const moved = () => { k.getSpherical(spot, true); aim.turn((spot.phi * 180) / Math.PI, 180 - (spot.theta * 180) / Math.PI, 'camera') }
+    k.addEventListener('control', moved)
+    const off = aim.subscribe((g, from) => { if (from === 'other') k.rotateTo(Math.PI - (g.lon * Math.PI) / 180, (g.zenithDeg * Math.PI) / 180, false) })
+    return () => { off(); k.removeEventListener('control', moved) }
+  }, [controls])
+  return null
+}
+
+function Rig({ view, route, phase, aiming }: { view: View; route: Route; phase: Phase; aiming: boolean }) {
   const ref = useRef<CameraControls>(null)
   const { size } = useThree()
   const last = useRef<Phase | null>(null)
@@ -202,13 +241,14 @@ function Rig({ view, route, phase }: { view: View; route: Route; phase: Phase })
   }, [])
   useEffect(() => {
     if (phase !== 'ice') return
+    if (aiming) { last.current = 'ice'; return } // 視点は AimRig が動かす。答え合わせを「地球から入ったとき」と扱わない
     const v = VIEWS[view.name], to = view.route && view.target ? toScene(...view.target).multiplyScalar(0.75) : toScene(...v.to), distance = ROUTE_DISTANCE[view.name]
-    const from = view.route && distance ? to.clone().addScaledVector(sideOf(view.route), distance) : toScene(...v.from)
+    const from = view.route && distance ? to.clone().addScaledVector(view.side ? toScene(...view.side).normalize() : sideOf(view.route), distance) : toScene(...v.from)
     // 地球から入ったときは、来た道の後ろから追いかけるように近づく
     if (last.current === 'earth' && view.route) go(to.clone().addScaledVector(toScene(...view.route.dir).normalize(), -20).lerp(from, 0.35), to, false)
     go(from, to, last.current !== null)
     last.current = 'ice'
-  }, [view, phase, go])
+  }, [view, phase, aiming, go])
   useEffect(() => {
     if (phase !== 'earth') return
     const start = startPoint(route), side = sideOf(route), up = new THREE.Vector3(0, 1, 0), out = start.clone().normalize()
@@ -232,16 +272,20 @@ function Rig({ view, route, phase }: { view: View; route: Route; phase: Phase })
 }
 
 export type Phase = 'earth' | 'ice'
-export default function Detector3D(p: { geometry: Geometry; event: EventData | null; selected: number | null; showTruth: boolean; showDust: boolean; ramp: readonly string[]; view: View; phase: Phase; route: Route; onPick: (i: number | null) => void }) {
+export default function Detector3D(p: { geometry: Geometry; event: EventData | null; selected: number | null; showTruth: boolean; aim: 'guess' | 'answer' | null; showDust: boolean; ramp: readonly string[]; view: View; phase: Phase; route: Route; onPick: (i: number | null) => void }) {
+  // 予想の途中では、正解の道すじも来た方向の線も出さない
+  const truth = p.aim === 'answer' || (p.showTruth && !p.aim)
   return (
     <Canvas frameloop="demand" dpr={[1, 1.5]} camera={{ fov: 42, near: 0.05, far: 200, position: [11, 4, 15] }} gl={{ antialias: true, powerPreference: 'high-performance' }}>
       <color attach="background" args={['#050d18']} />
-      <Rig view={p.view} route={p.route} phase={p.phase} />
+      <Rig view={p.view} route={p.route} phase={p.phase} aiming={p.aim === 'guess'} />
+      {p.aim === 'guess' && p.event && <AimRig key={p.event.id} />}
       {p.phase === 'earth' ? <EarthScene route={p.route} /> : <>
         <Strings geometry={p.geometry} />
         {p.showDust && <mesh position={toScene(0, 0, ORIGIN_DEPTH_M - 2050)} renderOrder={1}><cylinderGeometry args={[6.1, 6.1, 1, 6, 1, false]} /><meshBasicMaterial color="#b9a27c" transparent opacity={0.055} depthWrite={false} side={THREE.DoubleSide} /></mesh>}
-        {p.showTruth && p.event?.truth && <Truth truth={p.event.truth} muon={p.event.route?.kind === 'muon'} />}
-        {p.event?.route && (p.showTruth || p.event.kind === 'observed') && <Incoming key={p.event.id} event={p.event} />}
+        {p.aim && <GuessLine />}
+        {truth && p.event?.truth && <Truth truth={p.event.truth} muon={p.event.route?.kind === 'muon'} />}
+        {p.event?.route && (truth || (p.event.kind === 'observed' && !p.aim)) && <Incoming key={p.event.id} event={p.event} />}
         <Doms geometry={p.geometry} event={p.event} selected={p.selected} ramp={p.ramp} onPick={p.onPick} />
       </>}
     </Canvas>

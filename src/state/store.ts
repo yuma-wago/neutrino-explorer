@@ -26,11 +26,13 @@ export type State = {
   handoff: Probs | null
   /** 氷の画面にいま出ている粒子。説明文の「いまの条件」に使う */
   scene: { route: Route; muonGeV?: number } | null
+  /** 方向当て。guess は予想の途中で、正解につながるものを画面に出さない。answer は答え合わせの後 */
+  aim: 'guess' | 'answer' | null
   set: (patch: Partial<Omit<State, 'set'>>) => void
 }
 export const useApp = create<State>()((set) => ({
   screen: 'purpose', energyGeV: 25, cosZenith: -1, anti: false, origin: 'air', progress: 0, splitArrows: false,
-  explainId: null, explainLeft: false, event: null, selectedDom: null, exampleId: null, handoff: null, scene: null,
+  explainId: null, explainLeft: false, event: null, selectedDom: null, exampleId: null, handoff: null, scene: null, aim: null,
   ...parseHash(globalThis.location?.hash ?? ''),
   set: (patch) => set(patch),
 }))
